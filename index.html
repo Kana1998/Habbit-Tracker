@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Трекер привычек</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2330; --muted:#7a8394; --accent:#2f9e6b; --line:#e3e6eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1e232b; --text:#e8ebf0; --muted:#8a93a3; --accent:#3cc285; --line:#2c333d; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:560px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  .date { color:var(--muted); margin-bottom:20px; }
+  form { display:flex; gap:8px; margin-bottom:20px; }
+  input { flex:1; padding:12px 14px; font-size:16px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--text); }
+  button { border:0; border-radius:12px; font-size:16px; cursor:pointer; }
+  .add { padding:12px 18px; background:var(--accent); color:#fff; font-weight:600; }
+  .habit { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; }
+  .top { display:flex; align-items:center; gap:12px; }
+  .check { width:44px; height:44px; flex:none; border:2px solid var(--line); background:transparent; color:#fff; font-size:22px; }
+  .check.done { background:var(--accent); border-color:var(--accent); }
+  .name { flex:1; font-size:17px; font-weight:600; word-break:break-word; }
+  .streak { color:var(--muted); font-size:14px; margin-top:2px; font-weight:400; }
+  .del { background:transparent; color:var(--muted); font-size:20px; padding:6px 10px; }
+  .week { display:flex; gap:6px; margin-top:12px; }
+  .day { flex:1; text-align:center; font-size:12px; color:var(--muted); }
+  .dot { height:10px; border-radius:5px; background:var(--line); margin-top:4px; }
+  .dot.on { background:var(--accent); }
+  .empty { text-align:center; color:var(--muted); padding:30px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Мои привычки</h1>
+  <div class="date" id="today"></div>
+
+  <form id="form">
+    <input id="newHabit" placeholder="Новая привычка, например: читать 10 минут" maxlength="60">
+    <button class="add" type="submit">Добавить</button>
+  </form>
+
+  <div id="list"></div>
+</div>
+
+<script>
+  const KEY = "habits";
+  let habits = [];
+  try { habits = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { habits = []; }
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(habits)); } catch (e) {}
+  }
+
+  function dayKey(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function daysAgo(n) {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    return d;
+  }
+
+  // Серия: сколько дней подряд привычка выполнена (если сегодня ещё не отмечено, считаем со вчера)
+  function streak(h) {
+    let n = h.days.includes(dayKey(daysAgo(0))) ? 0 : 1;
+    let count = 0;
+    while (h.days.includes(dayKey(daysAgo(n)))) { count++; n++; }
+    return count;
+  }
+
+  function render() {
+    const list = document.getElementById("list");
+    list.innerHTML = "";
+    if (habits.length === 0) {
+      list.innerHTML = '<div class="empty">Пока нет привычек. Добавьте первую!</div>';
+      return;
+    }
+    const today = dayKey(new Date());
+    const names = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+
+    habits.forEach((h, i) => {
+      const done = h.days.includes(today);
+      const card = document.createElement("div");
+      card.className = "habit";
+
+      let week = "";
+      for (let n = 6; n >= 0; n--) {
+        const d = daysAgo(n);
+        week += '<div class="day">' + names[d.getDay()] +
+                '<div class="dot' + (h.days.includes(dayKey(d)) ? " on" : "") + '"></div></div>';
+      }
+
+      card.innerHTML =
+        '<div class="top">' +
+          '<button class="check' + (done ? " done" : "") + '" title="Отметить сегодня">' + (done ? "✓" : "") + '</button>' +
+          '<div class="name"></div>' +
+          '<button class="del" title="Удалить">×</button>' +
+        '</div>' +
+        '<div class="week">' + week + '</div>';
+
+      const nameEl = card.querySelector(".name");
+      nameEl.textContent = h.name;
+      const s = document.createElement("div");
+      s.className = "streak";
+      s.textContent = "Серия: " + streak(h) + " дн. подряд";
+      nameEl.appendChild(s);
+
+      card.querySelector(".check").onclick = () => {
+        if (done) h.days = h.days.filter(d => d !== today);
+        else h.days.push(today);
+        save(); render();
+      };
+      card.querySelector(".del").onclick = () => {
+        if (confirm("Удалить привычку «" + h.name + "»?")) {
+          habits.splice(i, 1); save(); render();
+        }
+      };
+      list.appendChild(card);
+    });
+  }
+
+  document.getElementById("form").onsubmit = (e) => {
+    e.preventDefault();
+    const input = document.getElementById("newHabit");
+    const name = input.value.trim();
+    if (!name) return;
+    habits.push({ name: name, days: [] });
+    input.value = "";
+    save(); render();
+  };
+
+  document.getElementById("today").textContent =
+    new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+
+  render();
+</script>
+</body>
+</html>
